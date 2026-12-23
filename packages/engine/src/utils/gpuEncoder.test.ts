@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { buildEncoderArgs } from "../services/chunkEncoder.js";
+import { buildStreamingArgs } from "../services/streamingEncoder.js";
 import {
   getCachedGpuEncoder,
   getCompiledGpuEncoders,
@@ -10,6 +12,9 @@ import {
   parseEncoderPresetNames,
   resetCachedGpuEncoder,
   selectUsableGpuEncoder,
+  selectVaapiDevice,
+  vaapiRenderNodes,
+  getVaapiDevice,
   gpuQualityArgs,
 } from "./gpuEncoder.js";
 
@@ -26,6 +31,44 @@ describe("getCompiledGpuEncoders", () => {
  V....D h264_qsv             H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (Intel Quick Sync Video)
 `),
     ).toEqual(["nvenc", "qsv", "amf"]);
+  });
+});
+
+describe("VAAPI render node", () => {
+  beforeEach(resetCachedGpuEncoder);
+  afterEach(resetCachedGpuEncoder);
+
+  it("lists render nodes by number and ignores the rest of /dev/dri", () => {
+    expect(
+      vaapiRenderNodes(["by-path", "card0", "renderD130", "renderD1000", "renderD129"]),
+    ).toEqual(["/dev/dri/renderD129", "/dev/dri/renderD130", "/dev/dri/renderD1000"]);
+    expect(vaapiRenderNodes(["card0"])).toEqual(["/dev/dri/renderD128"]);
+  });
+
+  it("skips a card that cannot encode, and probes and encodes on the next one", async () => {
+    const nodes = ["/dev/dri/renderD128", "/dev/dri/renderD129", "/dev/dri/renderD130"];
+    const tried: string[] = [];
+    const found = await selectVaapiDevice(nodes, async (device) => {
+      tried.push(device);
+      if (device === nodes[0]) throw new Error("no encoder");
+      return true;
+    });
+
+    expect(found).toBe(true);
+    expect(tried).toEqual(nodes.slice(0, 2));
+    expect(getVaapiDevice()).toBe(nodes[1]);
+    expect(getProbeArgs("vaapi")).toContain(nodes[1]);
+    const options = { fps: { num: 30, den: 1 }, width: 640, height: 360, useGpu: true } as const;
+    const encode = { ...options, codec: "h264", preset: "medium", quality: 23 } as const;
+    expect(buildEncoderArgs(encode, ["-i", "in"], "out.mp4", "vaapi")).toContain(nodes[1]);
+    expect(buildStreamingArgs({ ...encode, imageFormat: "jpeg" }, "out.mp4", "vaapi")).toContain(
+      nodes[1],
+    );
+  });
+
+  it("finds none when no card can encode", async () => {
+    expect(await selectVaapiDevice(["/dev/dri/renderD129"], async () => false)).toBe(false);
+    expect(getVaapiDevice()).toBe("/dev/dri/renderD128");
   });
 });
 
