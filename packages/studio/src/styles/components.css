@@ -435,7 +435,8 @@
 }
 
 .timeline-clip.is-audio .timeline-clip__label {
-  top: 11px;
+  /* Centred once the clip is too short for 11px: the label is 18px tall. */
+  top: min(11px, calc(50% - 9px));
   left: 9px;
   z-index: 11;
   background: var(--timeline-clip-chip-audio-bg);
