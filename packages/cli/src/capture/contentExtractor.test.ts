@@ -3,13 +3,14 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  captionImagesWithGemini,
+  captionImages,
   resolveVisionPhaseCompletion,
   type VisionCaptionOutcome,
 } from "./contentExtractor.js";
 import { loadOptionalPackage } from "../utils/optionalPackages.js";
 import { yieldReceivedProviderKeys } from "../utils/dotEnv.js";
 import { loadEnvFile } from "./scaffolding.js";
+import { VISION_PROVIDERS } from "../providers/vision/table.js";
 
 const { generateContentMock, clientOptions, sharpState } = vi.hoisted(() => ({
   generateContentMock: vi.fn(),
@@ -91,7 +92,24 @@ function makeProjectWithImages(files = ["hero.png"]): string {
   return dir;
 }
 
-describe("captionImagesWithGemini — OpenRouter provider", () => {
+// Keys in the developer's shell would change what a test sees: any vision provider in the table, a forced
+// provider, or a speech key that a received project's Gemini key yields to (SPEECH_PROVIDER_KEYS in
+// utils/dotEnv.ts). Clear them all, and let each test set only what it needs.
+const SPEECH_KEYS = [
+  "HEYGEN_ACCESS_TOKEN",
+  "HEYGEN_API_KEY",
+  "HYPERFRAMES_API_KEY",
+  "ELEVENLABS_API_KEY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GCS_CREDS",
+];
+beforeEach(() => {
+  const keys = new Set(VISION_PROVIDERS.flatMap((provider) => provider.credentials.flat()));
+  for (const key of [...keys, ...SPEECH_KEYS, "HYPERFRAMES_VISION_PROVIDER"])
+    vi.stubEnv(key, undefined);
+});
+
+describe("captionImages — OpenRouter provider", () => {
   const dirs: string[] = [];
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -121,7 +139,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(captions).toEqual({ "hero.png": "A dark hero with blue accents." });
     expect(warnings).toEqual([]);
@@ -156,7 +174,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
 
     const warnings: string[] = [];
     let outcome: VisionCaptionOutcome | undefined;
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings, {
+    const captions = await captionImages(dir, () => {}, warnings, {
       onOutcome: (value) => {
         outcome = value;
       },
@@ -196,7 +214,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
 
     const warnings: string[] = [];
     const result = await Promise.race([
-      captionImagesWithGemini(dir, () => {}, warnings),
+      captionImages(dir, () => {}, warnings),
       new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 250)),
     ]);
 
@@ -232,7 +250,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
       const warnings: string[] = [];
       let outcome: VisionCaptionOutcome | undefined;
       const result = await Promise.race([
-        captionImagesWithGemini(dir, () => {}, warnings, {
+        captionImages(dir, () => {}, warnings, {
           onOutcome: (value) => {
             outcome = value;
           },
@@ -275,7 +293,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
 
     const warnings: string[] = [];
     let outcome: VisionCaptionOutcome | undefined;
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings, {
+    const captions = await captionImages(dir, () => {}, warnings, {
       onOutcome: (value) => {
         outcome = value;
       },
@@ -322,7 +340,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
 
     const warnings: string[] = [];
     let outcome: VisionCaptionOutcome | undefined;
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings, {
+    const captions = await captionImages(dir, () => {}, warnings, {
       onOutcome: (value) => {
         outcome = value;
       },
@@ -348,7 +366,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    const captions = await captionImagesWithGemini(dir, () => {}, [], { skipVision: true });
+    const captions = await captionImages(dir, () => {}, [], { skipVision: true });
 
     expect(captions).toEqual({});
     expect(fetchMock).not.toHaveBeenCalled();
@@ -361,7 +379,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    const captions = await captionImagesWithGemini(dir, () => {}, [], {
+    const captions = await captionImages(dir, () => {}, [], {
       remainingMs: () => 0,
     });
 
@@ -376,7 +394,7 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
 
     const warnings: string[] = [];
     let outcome: VisionCaptionOutcome | undefined;
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings, {
+    const captions = await captionImages(dir, () => {}, warnings, {
       onOutcome: (value) => {
         outcome = value;
       },
@@ -409,14 +427,14 @@ describe("captionImagesWithGemini — OpenRouter provider", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(captions).toEqual({});
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
-describe("captionImagesWithGemini — Gemini provider", () => {
+describe("captionImages — Gemini provider", () => {
   const dirs: string[] = [];
 
   afterEach(() => {
@@ -456,7 +474,7 @@ describe("captionImagesWithGemini — Gemini provider", () => {
 
     loadEnvFile(join(dir, "out"));
     await yieldReceivedProviderKeys(() => {});
-    return { dir, captions: await captionImagesWithGemini(dir, () => {}, []) };
+    return { dir, captions: await captionImages(dir, () => {}, []) };
   }
 
   /** Captions a project with only a Gemini API key set, and returns the model it asked for. */
@@ -478,7 +496,7 @@ describe("captionImagesWithGemini — Gemini provider", () => {
       return { text: "A caption." };
     });
 
-    expect(await captionImagesWithGemini(dir, () => {}, [])).toEqual({ "hero.png": "A caption." });
+    expect(await captionImages(dir, () => {}, [])).toEqual({ "hero.png": "A caption." });
     return model;
   }
 
@@ -545,8 +563,8 @@ describe("captionImagesWithGemini — Gemini provider", () => {
 
     loadEnvFile(join(dir, "out"));
     await yieldReceivedProviderKeys(() => {});
-    await captionImagesWithGemini(dir, () => {}, []);
-    const captions = await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
+    const captions = await captionImages(dir, () => {}, []);
     const notes = errors.mock.calls.map(([line]) => String(line));
     errors.mockRestore();
 
@@ -566,7 +584,7 @@ describe("captionImagesWithGemini — Gemini provider", () => {
     generateContentMock.mockImplementation(() => new Promise(() => {}));
 
     const result = await Promise.race([
-      captionImagesWithGemini(dir, () => {}, []),
+      captionImages(dir, () => {}, []),
       new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 250)),
     ]);
 
@@ -584,7 +602,7 @@ describe("captionImagesWithGemini — Gemini provider", () => {
 
     const warnings: string[] = [];
     let outcome: VisionCaptionOutcome | undefined;
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings, {
+    const captions = await captionImages(dir, () => {}, warnings, {
       onOutcome: (value) => {
         outcome = value;
       },
@@ -606,7 +624,7 @@ describe("captionImagesWithGemini — Gemini provider", () => {
   });
 });
 
-describe("captionImagesWithGemini — Vertex AI provider", () => {
+describe("captionImages — Vertex AI provider", () => {
   const dirs: string[] = [];
   const SERVICE_ACCOUNT = JSON.stringify({
     type: "service_account",
@@ -646,7 +664,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     generateContentMock.mockResolvedValue({ text: "A dark blue product screenshot." });
 
     const stages: string[] = [];
-    const captions = await captionImagesWithGemini(
+    const captions = await captionImages(
       dir,
       (stage, detail) => {
         stages.push(detail ?? stage);
@@ -693,8 +711,8 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
 
     loadEnvFile(join(dir, "out"));
     await yieldReceivedProviderKeys(() => {});
-    await captionImagesWithGemini(dir, () => {}, []);
-    const captions = await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
+    const captions = await captionImages(dir, () => {}, []);
     const notes = errors.mock.calls.map(([line]) => String(line));
     errors.mockRestore();
 
@@ -715,7 +733,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.mocked(loadOptionalPackage).mockRejectedValueOnce(new Error("install it yourself"));
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(captions).toEqual({});
     expect(warnings).toEqual(["Skipped vision captioning: install it yourself"]);
@@ -729,7 +747,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_LOCATION", "europe-west4");
     generateContentMock.mockResolvedValue({ text: "A caption." });
 
-    await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
 
     expect(clientOptions[0]).toMatchObject({ location: "europe-west4" });
   });
@@ -747,7 +765,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_LOCATION", location);
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(captions).toEqual({});
     expect(clientOptions).toHaveLength(0);
@@ -770,7 +788,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_MODEL", model);
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(captions).toEqual({});
     expect(clientOptions).toHaveLength(0);
@@ -791,7 +809,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_MODEL", model);
     generateContentMock.mockResolvedValue({ text: "A caption." });
 
-    const captions = await captionImagesWithGemini(dir, () => {}, []);
+    const captions = await captionImages(dir, () => {}, []);
 
     expect(captions).toEqual({ "hero.png": "A caption." });
     expect(generateContentMock.mock.calls[0]?.[0]).toMatchObject({ model });
@@ -805,7 +823,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_MODEL", "publishers/google/models/gemini-2.5-flash-001");
     generateContentMock.mockResolvedValue({ text: "A caption." });
 
-    const captions = await captionImagesWithGemini(dir, () => {}, []);
+    const captions = await captionImages(dir, () => {}, []);
 
     expect(captions).toEqual({ "hero.png": "A caption." });
     expect(clientOptions[0]).toMatchObject({ location });
@@ -829,7 +847,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
       },
     );
 
-    await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
 
     expect(generateContentMock).toHaveBeenCalledTimes(1);
     expect(thinkingConfig).toEqual({ thinkingBudget: 0 });
@@ -847,7 +865,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
 
     const warnings: string[] = [];
     let outcome: VisionCaptionOutcome | undefined;
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings, {
+    const captions = await captionImages(dir, () => {}, warnings, {
       onOutcome: (value) => {
         outcome = value;
       },
@@ -887,7 +905,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_SERVICE_ACCOUNT", JSON.stringify(credential));
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(captions).toEqual({});
     expect(clientOptions).toHaveLength(0);
@@ -906,7 +924,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
 
     expect(fetchMock).toHaveBeenCalled();
     expect(clientOptions).toHaveLength(0);
@@ -924,7 +942,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_ACCESS_TOKEN", "ya29.synthetic-token");
     generateContentMock.mockResolvedValue({ text: "A dark blue product screenshot." });
 
-    const captions = await captionImagesWithGemini(dir, () => {}, []);
+    const captions = await captionImages(dir, () => {}, []);
 
     expect(captions).toEqual({ "hero.png": "A dark blue product screenshot." });
     expect(clientOptions).toHaveLength(1);
@@ -949,7 +967,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_ACCESS_TOKEN", "ya29.synthetic-token");
     generateContentMock.mockResolvedValue({ text: "A caption." });
 
-    await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
 
     expect(clientOptions).toHaveLength(1);
     const auth = (clientOptions[0] as { googleAuthOptions: Record<string, unknown> })
@@ -967,7 +985,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_ACCESS_TOKEN", "ya29.half\r\nX-Extra: super-secret-material");
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(captions).toEqual({});
     expect(clientOptions).toHaveLength(0);
@@ -984,7 +1002,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
     vi.stubEnv("HYPERFRAMES_VERTEX_PROJECT_ID", "prefab-kit-000000");
     vi.stubEnv("HYPERFRAMES_VERTEX_SERVICE_ACCOUNT", "");
 
-    const captions = await captionImagesWithGemini(dir, () => {}, []);
+    const captions = await captionImages(dir, () => {}, []);
 
     expect(captions).toEqual({});
     expect(clientOptions).toHaveLength(0);
@@ -992,7 +1010,7 @@ describe("captionImagesWithGemini — Vertex AI provider", () => {
   });
 });
 
-describe("captionImagesWithGemini — SVG rasterization", () => {
+describe("captionImages — SVG rasterization", () => {
   const dirs: string[] = [];
 
   beforeEach(() => {
@@ -1048,7 +1066,7 @@ describe("captionImagesWithGemini — SVG rasterization", () => {
       }),
     );
 
-    const captions = await captionImagesWithGemini(dir, () => {}, []);
+    const captions = await captionImages(dir, () => {}, []);
 
     expect(sharpState.renders).toHaveLength(6);
     expect(sharpState.maxInFlight).toBe(1);
@@ -1074,7 +1092,7 @@ describe("captionImagesWithGemini — SVG rasterization", () => {
       ),
     );
 
-    await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
 
     expect(sharpState.concurrencyCalls).toEqual([1, sharpState.HOST_CONCURRENCY]);
     expect(sharpState.concurrency).toBe(sharpState.HOST_CONCURRENCY);
@@ -1100,7 +1118,7 @@ describe("captionImagesWithGemini — SVG rasterization", () => {
     rmSync(join(dir, "assets", "svgs", "logo-0.svg"));
     mkdirSync(join(dir, "assets", "svgs", "logo-0.svg"));
 
-    await captionImagesWithGemini(dir, () => {}, []);
+    await captionImages(dir, () => {}, []);
 
     expect(sharpState.concurrency).toBe(sharpState.HOST_CONCURRENCY);
   });
@@ -1124,7 +1142,7 @@ describe("captionImagesWithGemini — SVG rasterization", () => {
     mkdirSync(join(dir, "assets", "svgs", "logo-1.svg"));
 
     const warnings: string[] = [];
-    const captions = await captionImagesWithGemini(dir, () => {}, warnings);
+    const captions = await captionImages(dir, () => {}, warnings);
 
     expect(Object.keys(captions).sort()).toEqual(["svgs/logo-0.svg", "svgs/logo-2.svg"]);
     expect(sharpState.maxInFlight).toBe(1);
