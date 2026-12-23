@@ -14,11 +14,17 @@ export function TextClipContent({ text }: { text: TimelineText }) {
   return (
     <div
       className="absolute inset-0 flex items-center overflow-hidden px-2"
-      style={{ background: textClipBackground(text) }}
+      style={{ background: textClipBackground(text), containerType: "size" }}
     >
       <span
-        className="whitespace-nowrap text-[15px] leading-none"
-        style={{ fontFamily: text.fontFamily, fontWeight: text.fontWeight, color: text.color }}
+        className="whitespace-nowrap leading-none"
+        // 15px, or what fits: a compact track leaves only 11px under the clip's name.
+        style={{
+          fontSize: "min(15px, 85cqh)",
+          fontFamily: text.fontFamily,
+          fontWeight: text.fontWeight,
+          color: text.color,
+        }}
       >
         {text.value}
       </span>

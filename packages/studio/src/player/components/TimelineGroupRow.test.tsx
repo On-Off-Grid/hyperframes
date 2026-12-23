@@ -75,6 +75,7 @@ function renderRow(
           logicalRow={{ id: "g", level: 1, kind: "track" } as never}
           top={0}
           height={48}
+          trackHeight={48}
           virtualized={false}
           contentOrigin={232}
           theme={defaultTimelineTheme}

@@ -21,6 +21,13 @@ describe("textClipBackground", () => {
 });
 
 describe("TextClipContent", () => {
+  it("shrinks the words to a short clip, so a compact track does not cut them", () => {
+    const html = renderToStaticMarkup(createElement(TextClipContent, { text: { value: "Title" } }));
+
+    expect(html).toContain("container-type:size");
+    expect(html).toContain("font-size:min(15px, 85cqh)");
+  });
+
   it("shows a film's words as plain text, never as markup", () => {
     const value = '<img src="x" onerror="alert(1)"><b>Title</b>';
     const html = renderToStaticMarkup(createElement(TextClipContent, { text: { value } }));

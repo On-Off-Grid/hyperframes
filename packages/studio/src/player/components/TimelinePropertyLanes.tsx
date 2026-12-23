@@ -12,6 +12,7 @@ import { TimelineDiamondLane, type TimelineDiamondKeyframe } from "./TimelineCli
 import type { TimelineDiamondLaneProps } from "./timelineDiamondTypes";
 import type { TimelineLanesProps } from "./timelineLaneProps";
 import { LANE_H, getTimelineLaneTop } from "./timelineLayout";
+import { useTimelineTrackHeight } from "./useTimelineTrackHeight";
 import { timelineLogicalRowCellId, timelinePropertyRowId } from "./timelineNavigationIdentity";
 
 export interface TimelinePropertyLanesProps {
@@ -286,6 +287,7 @@ export function TimelinePropertyLanes({
   rovingTargetId = null,
   handlers,
 }: TimelinePropertyLanesProps) {
+  const trackHeight = useTimelineTrackHeight();
   // Memoized: TimelineDiamondLane is React.memo'd, and rebuilding the lanes (and
   // a fresh keyframesData literal per lane) on every render would re-render every
   // diamond in every expanded clip on each playhead tick.
@@ -319,11 +321,11 @@ export function TimelinePropertyLanes({
           data-property-group={group}
           data-timeline-element-id={elementId}
           data-timeline-property-lane=""
-          data-timeline-lane-top={getTimelineLaneTop(laneIndex)}
+          data-timeline-lane-top={getTimelineLaneTop(laneIndex, trackHeight)}
           className="absolute"
           style={{
             left: clipLeftPx,
-            top: getTimelineLaneTop(laneIndex),
+            top: getTimelineLaneTop(laneIndex, trackHeight),
             width: clipWidthPx,
             height: LANE_H,
             ...passengerStyle,
