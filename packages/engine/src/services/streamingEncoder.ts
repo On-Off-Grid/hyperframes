@@ -31,6 +31,7 @@ import {
   gpuEncoderFor,
   getCachedNvencPresets,
   getGpuEncoderName,
+  getVaapiDevice,
   buildVideoToolboxRateControlArgs,
   gpuQualityArgs,
   mapPresetForGpuEncoder,
@@ -542,7 +543,7 @@ export function buildStreamingArgs(
           );
           break;
         case "vaapi":
-          args.unshift("-vaapi_device", "/dev/dri/renderD128");
+          args.unshift("-vaapi_device", getVaapiDevice());
           args.push("-vf", "format=nv12,hwupload");
           if (bitrate) args.push("-b:v", bitrate);
           else args.push(...gpuQualityArgs("vaapi", quality));

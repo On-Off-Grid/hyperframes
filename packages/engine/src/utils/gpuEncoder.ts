@@ -7,6 +7,7 @@
  */
 
 import { spawn } from "child_process";
+import { readdirSync } from "fs";
 import { getFfmpegBinary } from "./ffmpegBinaries.js";
 import { ManagedChildProcess } from "./managedChildProcess.js";
 import { trackChildProcess } from "./processTracker.js";
@@ -30,6 +31,50 @@ const H264_ENCODER_BY_GPU: Record<ConcreteGpuEncoder, string> = {
   qsv: "h264_qsv",
   amf: "h264_amf",
 };
+
+const DRI_DIR = "/dev/dri";
+const DEFAULT_VAAPI_DEVICE = `${DRI_DIR}/renderD128`;
+
+/** The render nodes among `/dev/dri`'s entries, lowest number first; the usual first node when none is listed. */
+export function vaapiRenderNodes(entries: readonly string[]): string[] {
+  const nodes = entries
+    .filter((name) => /^renderD\d+$/.test(name))
+    .sort((a, b) => Number(a.slice("renderD".length)) - Number(b.slice("renderD".length)))
+    .map((name) => `${DRI_DIR}/${name}`);
+  return nodes.length > 0 ? nodes : [DEFAULT_VAAPI_DEVICE];
+}
+
+function listRenderNodes(): string[] {
+  try {
+    return vaapiRenderNodes(readdirSync(DRI_DIR));
+  } catch {
+    return [DEFAULT_VAAPI_DEVICE];
+  }
+}
+
+let vaapiDevice = DEFAULT_VAAPI_DEVICE;
+
+/** The render node VAAPI encodes on: the one detection opened, so the encode never lands on another card. */
+export function getVaapiDevice(): string {
+  return vaapiDevice;
+}
+
+/**
+ * Keeps the first node that opens an encoder. A laptop with two GPUs has a node for each, and the
+ * first can belong to a card whose driver cannot encode.
+ */
+export async function selectVaapiDevice(
+  nodes: readonly string[],
+  opens: (device: string) => Promise<boolean>,
+): Promise<boolean> {
+  for (const node of nodes) {
+    if (await opens(node).catch(() => false)) {
+      vaapiDevice = node;
+      return true;
+    }
+  }
+  return false;
+}
 
 const GPU_PROBE_TIMEOUT_MS = 2000;
 const GPU_PROBE_KILL_GRACE_MS = 1000;
@@ -149,6 +194,7 @@ export async function gpuEncoderFor(
 
 export function resetCachedGpuEncoder() {
   cachedGpuEncoder = undefined;
+  vaapiDevice = DEFAULT_VAAPI_DEVICE;
   opensAtSize.clear();
 }
 
@@ -223,6 +269,7 @@ export function getProbeArgs(
   size = { width: GPU_PROBE_WIDTH, height: GPU_PROBE_HEIGHT },
   codec: "h264" | "h265" = "h264",
   pixelFormat?: string,
+  device = getVaapiDevice(),
 ): string[] {
   const args = [
     "-hide_banner",
@@ -238,7 +285,7 @@ export function getProbeArgs(
   ];
 
   if (encoder === "vaapi") {
-    args.push("-vaapi_device", "/dev/dri/renderD128", "-vf", "format=nv12,hwupload");
+    args.push("-vaapi_device", device, "-vf", "format=nv12,hwupload");
   }
 
   if (pixelFormat && encoder !== "vaapi") args.push("-pix_fmt", pixelFormat);
@@ -265,6 +312,10 @@ export function getProbeArgs(
 }
 
 function canUseGpuEncoder(encoder: ConcreteGpuEncoder): Promise<boolean> {
+  if (encoder === "vaapi")
+    return selectVaapiDevice(listRenderNodes(), (device) =>
+      canOpen(encoder, getProbeArgs(encoder, undefined, undefined, undefined, device)),
+    );
   return canOpen(encoder, getProbeArgs(encoder));
 }
 
