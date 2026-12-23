@@ -5,6 +5,8 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { validateUploadedMedia, validateUploadedMediaBuffer } from "./mediaValidation.js";
 
 describe("validateUploadedMedia", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("passes through non-media files", () => {
     expect(
       validateUploadedMedia("/tmp/test.svg", () => ({ status: 0, stdout: "", stderr: "" })),
@@ -67,6 +69,8 @@ describe("validateUploadedMedia", () => {
   });
 
   it("accepts the upload but says it was not checked when ffprobe is unavailable", () => {
+    // A path set in the developer's shell is reported as a broken setting instead.
+    vi.stubEnv("HYPERFRAMES_FFPROBE_PATH", undefined);
     expect(
       validateUploadedMedia("/tmp/test.mp4", () => ({
         status: null,
