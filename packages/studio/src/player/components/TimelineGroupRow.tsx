@@ -12,7 +12,7 @@ import { groupAutomationLanes } from "./automationLaneData";
 import { groupAutomationElement } from "./groupAutomationElement";
 import { TimelineAutomationLaneSlot } from "./TimelineAutomationLaneSlot";
 import { TimelineGroupLaneLabels } from "./TimelineGroupLaneLabels";
-import { LABEL_COL_W, TRACK_H } from "./timelineLayout";
+import { LABEL_COL_W } from "./timelineLayout";
 import type { UseAutomationLanesResult } from "./useAutomationLanes";
 import { useDomEditSelectionContextOptional } from "../../contexts/DomEditContext";
 import { useTimelineEditContextOptional } from "../../contexts/TimelineEditContext";
@@ -30,6 +30,8 @@ interface TimelineGroupRowProps {
   logicalRow: TimelineLogicalRow;
   top: number;
   height: number;
+  /** Height of one collapsed track: the header line, above the lanes. */
+  trackHeight: number;
   virtualized: boolean;
   contentOrigin: number;
   theme: TimelineTheme;
@@ -50,6 +52,7 @@ interface TimelineGroupRowProps {
 }
 
 /** A group's own row: the accessible shell (shared with track rows) plus the group header. */
+// fallow-ignore-next-line complexity
 export function TimelineGroupRow({
   index,
   rowKey,
@@ -57,6 +60,7 @@ export function TimelineGroupRow({
   logicalRow,
   top,
   height,
+  trackHeight,
   virtualized,
   contentOrigin,
   theme,
@@ -139,20 +143,21 @@ export function TimelineGroupRow({
       rovingTargetId={rovingTargetId}
     >
       {/* Header and its lane labels in ONE sticky column — the shape
-          `TimelineTrackHeader` already uses: a fixed TRACK_H line box with the
+          `TimelineTrackHeader` already uses: a fixed track-height line box with the
           lane rows absolutely positioned beneath it, the whole thing pinned.
-          The labels used to be SIBLINGS of the header, so `absolute left-0`
-          resolved against the ROW, and the row is what scrolls horizontally —
-          they slid away with the canvas. Sticky lives here rather than on the
-          header, which keeps its own box inside; a zero-width sticky wrapper
-          around the labels alone does not work either, because as a flex item
-          after the header it starts at x = columnWidth, i.e. inside the lanes. */}
+          As SIBLINGS of the header, `absolute left-0` would resolve against the
+          ROW, which scrolls horizontally, and the labels would slide away with
+          the canvas. Sticky lives here rather than on the header, which keeps
+          its own box inside; a zero-width sticky wrapper around the labels alone
+          does not work either, because as a flex item after the header it
+          starts at x = columnWidth, i.e. inside the lanes. */}
       <div
         className="sticky left-0 z-12 shrink-0"
         style={{ width: contentOrigin >= LABEL_COL_W ? LABEL_COL_W : contentOrigin }}
       >
         <TimelineGroupHeader
           label={group.label}
+          trackHeight={trackHeight}
           memberCount={group.memberTracks.length}
           isExpanded={!collapsedGroupIds.has(group.id)}
           onToggleExpanded={() => toggleGroupExpanded(group.id)}
@@ -186,7 +191,7 @@ export function TimelineGroupRow({
           <TimelineGroupLaneLabels
             groupElement={groupElement}
             groupLabel={group.label}
-            top={TRACK_H}
+            top={trackHeight}
             columnWidth={contentOrigin >= LABEL_COL_W ? LABEL_COL_W : contentOrigin}
             gutterBackground={theme.gutterBackground}
             accentColor={GROUP_LANE_ACCENT}
@@ -213,7 +218,7 @@ export function TimelineGroupRow({
             pps={pps}
             // Below the strip, which sits directly under the header row.
             laneCount={0}
-            topOffset={TRACK_H}
+            topOffset={trackHeight}
             accentColor={GROUP_LANE_ACCENT}
             currentTime={currentTime}
             beatTimes={beatTimes}

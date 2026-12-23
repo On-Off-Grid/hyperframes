@@ -26,6 +26,7 @@ function renderHeader(
         onFxChainChange={vi.fn()}
         onOpenFxRack={vi.fn()}
         columnWidth={220}
+        trackHeight={48}
         theme={defaultTimelineTheme}
         {...overrides}
       />,
