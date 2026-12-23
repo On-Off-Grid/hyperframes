@@ -535,6 +535,19 @@ function flattenCachedGsapElements(root: ParentNode): void {
   }
 }
 
+// A put-off (lazy) write lands over an earlier move at the next seek. Building scripts may still measure before it.
+export function stopPutOffWrites(timeline: RuntimeTimelineLike, seen = new Set<unknown>()): void {
+  if (seen.has(timeline)) return;
+  seen.add(timeline);
+  const tweens: unknown = timeline.getChildren?.(true, true, false);
+  if (!Array.isArray(tweens)) return;
+  for (const tween of tweens) {
+    if (tween?.vars) tween.vars.lazy ??= false;
+    const keyframesOrStagger = tween?.timeline;
+    if (keyframesOrStagger) stopPutOffWrites(keyframesOrStagger, seen);
+  }
+}
+
 // Mid-tween, GSAP's default force3D writes translate3d, and Chrome snaps a crop edge on it to whole pixels.
 // Runs at script evaluation, as GSAP's bundle assigns window.gsap and before a composition's set() or from() parses
 // an element: force3D off, and tweens numbered by write order. Chains to an accessor already there (the early stub).
@@ -1796,6 +1809,13 @@ export function initSandboxRuntimeModular(): void {
   };
   const resolveRootTimelineFromDocument = (): TimelineResolution => {
     const timelines = (window.__timelines ?? {}) as Record<string, RuntimeTimelineLike | undefined>;
+    for (const timeline of Object.values(timelines)) {
+      try {
+        if (timeline) stopPutOffWrites(timeline);
+      } catch (err) {
+        swallow("runtime.init.site18", err);
+      }
+    }
     // DX fallback (#6): when the root timeline cannot be resolved by id but
     // EXACTLY ONE usable timeline is registered, bind it rather than silently
     // rendering the frozen t=0 DOM. Safe because with a single registered
@@ -5985,7 +6005,7 @@ export function initSandboxRuntimeModular(): void {
   };
   // Engine and CLI capture wait here once the page is final (the engine's injected video frames
   // land after renderSeek), so a blurred engine frame is captured now, not at the seek.
-  const waitForFinalFrame: typeof waitForSeekCompletion = (options) => {
+  const waitForFinalFrame: NonNullable<Window["__hfWaitForSeekCompletion"]> = (options) => {
     colorGrading.flushDeferredVideos();
     if (deferredGpuSeekTime !== null) {
       const t = deferredGpuSeekTime;
@@ -5995,7 +6015,10 @@ export function initSandboxRuntimeModular(): void {
       forceDispatchSeekEvent(t);
     }
     releaseCaptureMotionBlurFrame();
-    return waitForSeekCompletion(options);
+    return waitForSeekCompletion(
+      options,
+      options?.offScreenCopies === false ? needsCopy : undefined,
+    );
   };
   window.__hfWaitForSeekCompletion = waitForFinalFrame;
   runtimeCleanupCallbacks.push(() => {
