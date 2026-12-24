@@ -1,6 +1,7 @@
 # Operator workflow sheet
 
 A working sheet for running this fork day to day: setup, the video loop, the API providers, and the traps already hit.
+How Studio is built and how its parts fit together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 Commands assume the fork lives at `~/Desktop/HyperFramesStudio` and run the CLI from this checkout, not the published package.
 
 The shell setup lives in one marked block at the end of `~/.zshrc` ("HyperFrames Studio"); a backup of the file
@@ -17,8 +18,9 @@ before it was added is `~/.zshrc.bak-2026-12-23`. It sets:
 ## Readiness (2026-12-23)
 
 About 95%. Working: build, CLI, the whole video loop, HeyGen catalog music and sound effects, Gemini and Kokoro
-voices with word timings, Gemini and DeepInfra vision, FFmpeg 8.0.1, the core agent skills.
-Not set up or never tried: CI on the fork's branches (open a PR inside the fork to run it), MusicGen (local music),
+voices with word timings, Gemini and DeepInfra vision, FFmpeg 8.0.1, the core agent skills, GPU encoding on the AMD
+chip (`--gpu`), CI on every push to `main`. The fork is level with upstream 0.10.66 plus its own changes.
+Not set up or never tried: the NVIDIA driver (see "GPU" below), MusicGen (local music),
 OpenRouter and Vertex live calls, paid HeyGen generation, cloud render (`lambda`, `cloudrun`), Pro-only skills
 (`/reverse-any-video`, `/style-sampling`; the account is on the Free plan).
 
@@ -47,6 +49,17 @@ OpenRouter and Vertex live calls, paid HeyGen generation, cloud render (`lambda`
 Hygiene: never paste a key into a chat or a command you will share; a typed `export KEY=...` lands in `~/.zsh_history`.
 Prefer a `600` file you `source`, or a leading space if `HIST_IGNORE_SPACE` is set. Rotate any key that leaked.
 
+### GPU
+
+| GPU                      | Driver                  | What it does here                                                       |
+| ------------------------ | ----------------------- | ----------------------------------------------------------------------- |
+| AMD Radeon (built in)    | `amdgpu`                | The screen, Chrome's drawing, and video encoding with `hf render --gpu` |
+| NVIDIA RTX 4050 (laptop) | `nouveau` (open source) | Nothing useful: no NVENC or CUDA without NVIDIA's own driver            |
+
+`--gpu` finds the AMD chip by itself, at `/dev/dri/renderD129`; `renderD128` is the NVIDIA card. If it cannot encode it
+falls back to the CPU; `HYPERFRAMES_DEBUG_GPU_PROBE=1` prints why. Parrot packages NVIDIA drivers 550 and 555, which are
+much older than kernel 7.2 and may not build: take a snapshot and keep an older kernel before trying.
+
 ## 3. Developing the fork
 
 | Job                    | Command                                                                |
@@ -58,12 +71,55 @@ Prefer a `600` file you `source`, or a leading space if `HIST_IGNORE_SPACE` is s
 | Whole-repo checks      | `bun run lint`                                                         |
 | CLI startup stays lazy | `bun run check:cli-lazy-deps` (after a build)                          |
 
-Known on this machine: with FFmpeg 8.0.1 and the auth fixture fix (`8c391791d`), only the Chrome page-crash test
-(`capture/captureCompositionFrame.pageCrash.browser.test.ts`, "Iframe page loading is disabled") is expected to fail.
+### Running tests on this machine
+
+**Do not run `bun run test` here.** It starts every package at once, and on 2026-12-23 that used up the memory (15 GB)
+and killed the terminal. Run one or two packages at a time, with a limit on workers and memory:
+
+```bash
+VITEST_MAX_WORKERS=4 systemd-run --user --scope -p MemoryMax=5G bun run --cwd packages/studio test
+```
+
+**Do not run `bun run test:skills` in a normal shell.** Some of its tests read the settings from `~/.zshrc`: one starts a
+real `pip install` of PyTorch into the Kokoro venv (`HYPERFRAMES_PYTHON`), and others fail on your real keys and FFmpeg
+paths. Unset them for that command:
+
+```bash
+env -u HYPERFRAMES_PYTHON -u HYPERFRAMES_CLI_ENTRY -u HYPERFRAMES_FFMPEG_PATH -u HYPERFRAMES_FFPROBE_PATH \
+  -u GEMINI_API_KEY -u ELEVENLABS_API_KEY -u DEEPINFRA_API_KEY bun run test:skills
+```
+
+| Test that fails here                                             | Why                                   | What to do                                                          |
+| ---------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------- |
+| cli: `capture/captureCompositionFrame.pageCrash.browser.test.ts` | "Iframe page loading is disabled"     | Expected; ignore it                                                 |
+| sdk: `adapters/sealedIframe.browser.test.ts`                     | It looks for `/usr/bin/google-chrome` | Set `HYPERFRAMES_BROWSER_PATH` to the Chrome that `hf doctor` shows |
+
 Tests that touch FFmpeg fail on Debian's 7.1.6: run them in a shell that loaded `~/.zshrc`. Before blaming a change,
 run the failing file with the change stashed (`git stash push -u`).
 
 Git: work on a branch, commit locally, push only to `origin` (this fork). Upstream PRs are out of scope.
+The commit hook runs lint, format, typecheck and `fallow`, a code-quality check that also flags an already complex
+function when you edit it.
+
+### Updating from upstream
+
+```bash
+git switch main && git switch -c chore/merge-upstream
+git fetch --no-tags https://github.com/heygen-com/hyperframes.git main
+git merge --no-ff FETCH_HEAD
+bun install --frozen-lockfile && bun run build
+```
+
+Then typecheck, lint and test as above, merge into `main`, and push. The build also updates `hf`, which runs from this
+checkout. To use an open upstream PR, read its whole diff first and keep its author on the commit.
+
+### What this fork adds
+
+| Change                                                           | Where                                                             |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| One table of vision providers, with DeepInfra                    | `packages/cli/src/providers/vision/`                              |
+| `--gpu` encodes on the first GPU that can (Linux VAAPI)          | `packages/engine/src/utils/gpuEncoder.ts`                         |
+| Compact and comfortable timeline tracks (from upstream PR #9276) | `packages/studio/src/player/components/useTimelineTrackHeight.ts` |
 
 ## 4. API providers in the CLI
 
@@ -101,8 +157,9 @@ Project folders live outside the repo (for example `~/Desktop/<name>-promo`). Ea
      Word timings come back in `audio_meta.json` (needs `HYPERFRAMES_CLI_ENTRY`).
    - Sound effects: `hf media-use resolve --type sfx --intent "..."`; compare hashes, since the catalog repeats files.
    - Levels: `hf normalize-audio . --target <id> --lufs -16 --write` per voice line; music bed about 12 dB under.
-9. **Preview** in Studio: `hf preview <dir>` (port 3002), then listen with sound on.
-10. **Render** after approval: `hf render <dir> -o renders/<name>.mp4`, then measure the file: `hf audio renders/<name>.mp4 --json`.
+9. **Preview** in Studio: `hf preview <dir>` (port 3002), then listen with sound on. With many layers, press
+   **Compact track height** in the timeline toolbar.
+10. **Render** after approval: `hf render <dir> -o renders/<name>.mp4` (add `--gpu` to encode on the AMD chip), then measure the file: `hf audio renders/<name>.mp4 --json`.
 
 Claims: every word on screen and in the voice comes from the source; check plan details (free vs paid) before a call to action.
 
@@ -119,4 +176,6 @@ Claims: every word on screen and in the voice comes from the source; check plan 
 | `npx hyperframes ...` runs an older or newer version          | `npx` fetches the published package                  | Use `hf` (this checkout's build).                              |
 | A zsh loop variable holds several paths but the tool sees one | zsh does not split an unquoted `$VAR`                | Write the paths out, or use an array.                          |
 | A caption word reads "Rizzo" instead of "rezo212"             | The word timings come from a transcript              | Use the timings, but take each word's text from the script.    |
+| Studio says "This preview answers only the link..."           | The address was opened without its access key        | Open the full link that `hf preview` printed.                  |
+| The terminal and browser die during tests                     | `bun run test` used all the memory                   | Test one package at a time (section 3).                        |
 | `doctor` warns loudness is "only comparable on 8.0.1"         | A shell without the `~/.zshrc` block (Debian FFmpeg) | Open a new terminal, or `source ~/.zshrc`.                     |
